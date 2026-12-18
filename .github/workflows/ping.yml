@@ -1,0 +1,13 @@
+name: Ping asx-web
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: HTTP GET asx-web
+        run: curl --fail --silent --show-error --max-time 300 https://asx-web.onrender.com/
