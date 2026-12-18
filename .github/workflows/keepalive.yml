@@ -1,0 +1,76 @@
+name: Keepalive
+
+# GitHub silently auto-disables `schedule:` triggers in public repositories
+# after 60 days with no repository activity - no failed run, no email.
+# Workflow runs themselves do NOT count as activity, so ping.yml firing
+# every 10 minutes does not stop the clock.
+#
+# Two layers of defence:
+#   1. Daily `gh workflow enable` for every scheduled workflow - the enable
+#      call is treated as repository activity (observed behaviour, relied on
+#      in production by the hypothesis keepalive and a Marketplace action,
+#      though not explicitly documented by GitHub).
+#   2. On the 1st of each month, an empty commit - a push is guaranteed
+#      documented activity, so layer 1 losing its undocumented footing still
+#      leaves the schedules alive.
+#
+# Also runs on every push to main (human pushes only: GITHUB_TOKEN pushes
+# do not trigger workflows), so any human push revives a dead schedule.
+# main is not branch-protected, so the bot push succeeds; if that ever
+# changes, the push needs a bypass or a PAT.
+#
+# https://docs.github.com/en/actions/managing-workflow-runs/disabling-and-enabling-a-workflow
+
+on:
+  schedule:
+    - cron: '37 5 * * *'   # daily; off the top-of-hour marks GitHub uses
+  workflow_dispatch:       # manual test: gh workflow run keepalive.yml
+  push:
+    branches: [main]
+
+permissions:
+  actions: write           # required by PUT /actions/workflows/{id}/enable
+  contents: write          # required for the monthly empty commit
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-enable scheduled workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          for wf in ping.yml source-data.yml keepalive.yml; do
+            if gh workflow enable "$wf" --repo "$GITHUB_REPOSITORY"; then
+              echo "enabled: $wf"
+            else
+              echo "::error::failed to enable $wf"
+              status=1
+            fi
+          done
+          gh workflow list --repo "$GITHUB_REPOSITORY" --json name,state
+          exit $status
+
+      # Only the monthly commit needs the working tree; the enable step above
+      # is pure API calls. Default credentials (GITHUB_TOKEN) persist for the
+      # push below.
+      - name: Checkout
+        if: github.event_name == 'schedule'
+        uses: actions/checkout@v4
+
+      - name: Monthly activity reset (empty commit)
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only on the 1st of the month, so history gets one commit/month.
+          [ "$(date -u +%d)" = "01" ] || { echo "Not the 1st - skipping."; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "keepalive: reset activity clock $(date -u +%F)"
+          git push
