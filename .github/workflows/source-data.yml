@@ -23,12 +23,12 @@ name: Source Data
 
 on:
   workflow_dispatch:
-  # Mon/Wed/Fri at 08:00 UTC = 19:00 Australia/Sydney while AEDT is in
+  # Mon–Fri at 08:00 UTC = 19:00 Australia/Sydney while AEDT is in
   # force (October–April); during AEST (April–October) the same cron fires
   # at 20:00 Sydney. GitHub's schedule trigger is UTC-only, so a single
   # cron line cannot track both without a timezone guard.
   schedule:
-    - cron: "0 8 * * 1,3,5"
+    - cron: "0 8 * * 1-5"
 
 # Never cancel a run that is already writing to the database: a second
 # dispatch queues behind the current one instead of racing it.
